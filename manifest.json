@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini Prompt Wide Expander",
+  "version": "1.0",
+  "description": "제미나이 코드 블록 스티키 헤더에 확대 보기 버튼을 추가해 넓은 화면으로 줄바꿈하여 봅니다.",
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
