@@ -1,6 +1,77 @@
 (() => {
   const INJECTED_ATTR = 'data-wide-expander-injected';
 
+  // 제미나이 다크/라이트 테마에 맞춘 순정 스타일 커스텀 툴팁
+  function attachGeminiTooltip(targetBtn, text) {
+    let tooltipEl = null;
+
+    const showTooltip = () => {
+      if (tooltipEl) return;
+
+      // 현재 페이지 배경 밝기로 다크모드 여부 판별
+      const bodyBg = window.getComputedStyle(document.body).backgroundColor;
+      const rgb = bodyBg.match(/\d+/g);
+      const isDark = rgb ? (Number(rgb[0]) + Number(rgb[1]) + Number(rgb[2])) / 3 < 128 : true;
+
+      tooltipEl = document.createElement('div');
+      tooltipEl.textContent = text;
+
+      Object.assign(tooltipEl.style, {
+        position: 'fixed',
+        zIndex: '999999',
+        padding: '6px 12px',
+        borderRadius: '8px',
+        fontSize: '12px',
+        fontWeight: '500',
+        lineHeight: '1.2',
+        fontFamily: '"Google Sans", Roboto, -apple-system, BlinkMacSystemFont, sans-serif',
+        backgroundColor: isDark ? '#e3e3e3' : '#303134',
+        color: isDark ? '#1f1f1f' : '#f1f3f4',
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.28)',
+        pointerEvents: 'none',
+        whiteSpace: 'nowrap',
+        opacity: '0',
+        transform: 'translateY(-2px) scale(0.96)',
+        transition: 'opacity 0.12s ease, transform 0.12s ease'
+      });
+
+      document.body.appendChild(tooltipEl);
+
+      // 버튼 바로 아래 중앙 정렬 좌표 계산
+      const btnRect = targetBtn.getBoundingClientRect();
+      const tipRect = tooltipEl.getBoundingClientRect();
+      let left = btnRect.left + (btnRect.width - tipRect.width) / 2;
+      const top = btnRect.bottom + 8;
+
+      // 화면 우측/좌측 끝 잘림 방지
+      left = Math.max(8, Math.min(left, window.innerWidth - tipRect.width - 8));
+
+      tooltipEl.style.left = `${left}px`;
+      tooltipEl.style.top = `${top}px`;
+
+      requestAnimationFrame(() => {
+        if (tooltipEl) {
+          tooltipEl.style.opacity = '1';
+          tooltipEl.style.transform = 'translateY(0) scale(1)';
+        }
+      });
+    };
+
+    const hideTooltip = () => {
+      if (!tooltipEl) return;
+      const el = tooltipEl;
+      tooltipEl = null;
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-2px) scale(0.96)';
+      setTimeout(() => el.remove(), 120);
+    };
+
+    targetBtn.addEventListener('mouseenter', showTooltip);
+    targetBtn.addEventListener('mouseleave', hideTooltip);
+    targetBtn.addEventListener('click', hideTooltip);
+    window.addEventListener('scroll', hideTooltip, { passive: true, capture: true });
+  }
+
   // 제미나이 코드 블록 내부의 실제 렌더링 색상 맵을 추출해 스타일 문자열로 변환
   function cloneHighlightedHtml(sourceCodeEl) {
     const clone = sourceCodeEl.cloneNode(true);
@@ -169,7 +240,6 @@
     const closeBtn = shadow.getElementById('closeBtn');
     const backdrop = shadow.getElementById('backdrop');
 
-    // 신택스 컬러가 살아있는 HTML 주입 (비어있으면 원본 텍스트 폴백)
     if (highlightedHtml && highlightedHtml.trim().length > 0) {
       editor.innerHTML = highlightedHtml;
     } else {
@@ -186,7 +256,6 @@
     };
 
     copyBtn.addEventListener('click', async () => {
-      // innerText를 사용하여 편집된 텍스트와 줄바꿈을 깔끔하게 복사
       await navigator.clipboard.writeText(editor.innerText);
       copyBtn.textContent = '복사 완료!';
       copyBtn.classList.add('copied');
@@ -215,7 +284,6 @@
       const codeContainer = copyBtn.closest('code-block, pre, .code-block');
       if (!codeContainer || codeContainer.hasAttribute(INJECTED_ATTR)) return;
 
-      // 복사 버튼의 툴팁 래퍼를 벗어나, 다운로드+복사 버튼을 모두 품은 상위 Flex 컨테이너 탐색
       let actionBar = copyBtn.parentElement;
       while (
         actionBar &&
@@ -231,7 +299,6 @@
 
       codeContainer.setAttribute(INJECTED_ATTR, 'true');
 
-      // 1행 가로 나열 강제 (2x2 격자 현상 해결)
       Object.assign(actionBar.style, {
         display: 'inline-flex',
         flexDirection: 'row',
@@ -242,7 +309,6 @@
 
       const expandBtn = document.createElement('button');
       expandBtn.type = 'button';
-      expandBtn.title = '넓은 창으로 보기 (강제 줄바꿈)';
       expandBtn.setAttribute('aria-label', '넓은 창으로 보기');
 
       Object.assign(expandBtn.style, {
@@ -282,6 +348,9 @@
         expandBtn.style.opacity = '0.85';
       });
 
+      // 순정 스타일 커스텀 툴팁 연결
+      attachGeminiTooltip(expandBtn, '넓은 창으로 보기');
+
       expandBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const codeEl = codeContainer.querySelector('code') || codeContainer.querySelector('pre');
@@ -294,7 +363,6 @@
         openWidePreview(highlightedHtml, rawText, langLabel);
       });
 
-      // 버튼 그룹의 맨 앞(다운로드 버튼 왼쪽)에 1행으로 배치
       actionBar.insertBefore(expandBtn, actionBar.firstElementChild);
     });
   }
