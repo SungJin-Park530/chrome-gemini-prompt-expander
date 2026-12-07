@@ -1,8 +1,30 @@
 (() => {
   const INJECTED_ATTR = 'data-wide-expander-injected';
 
-  // 1. 확대 모달(Shadow DOM) 생성 및 관리
-  function openWidePreview(rawText) {
+  // 제미나이 코드 블록 내부의 실제 렌더링 색상 맵을 추출해 스타일 문자열로 변환
+  function cloneHighlightedHtml(sourceCodeEl) {
+    const clone = sourceCodeEl.cloneNode(true);
+    const origSpans = sourceCodeEl.querySelectorAll('span');
+    const cloneSpans = clone.querySelectorAll('span');
+
+    origSpans.forEach((origSpan, idx) => {
+      const computed = window.getComputedStyle(origSpan);
+      if (cloneSpans[idx]) {
+        cloneSpans[idx].style.color = computed.color;
+        if (computed.fontWeight === '700' || computed.fontWeight === 'bold') {
+          cloneSpans[idx].style.fontWeight = 'bold';
+        }
+        if (computed.fontStyle === 'italic') {
+          cloneSpans[idx].style.fontStyle = 'italic';
+        }
+      }
+    });
+
+    return clone.innerHTML;
+  }
+
+  // 1. 확대 모달(Shadow DOM) 생성
+  function openWidePreview(highlightedHtml, rawText, langLabel) {
     const existingHost = document.getElementById('gemini-wide-preview-host');
     if (existingHost) existingHost.remove();
 
@@ -15,8 +37,8 @@
         .backdrop {
           position: fixed;
           inset: 0;
-          background: rgba(0, 0, 0, 0.72);
-          backdrop-filter: blur(3px);
+          background: rgba(0, 0, 0, 0.75);
+          backdrop-filter: blur(4px);
           z-index: 999999;
           display: flex;
           align-items: center;
@@ -26,15 +48,15 @@
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .modal {
-          width: min(1200px, 92vw);
+          width: min(1240px, 92vw);
           height: 85vh;
-          background: #1e1f22;
+          background: #18191c;
           color: #e3e5e8;
           border: 1px solid #383a40;
           border-radius: 12px;
           display: flex;
           flex-direction: column;
-          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
           overflow: hidden;
         }
         .header {
@@ -42,7 +64,7 @@
           align-items: center;
           justify-content: space-between;
           padding: 12px 20px;
-          background: #2b2d31;
+          background: #232428;
           border-bottom: 1px solid #383a40;
           user-select: none;
         }
@@ -61,6 +83,10 @@
           border-radius: 4px;
           background: #383a40;
           color: #b5bac1;
+        }
+        .lang-badge {
+          background: #2b354f;
+          color: #8ab4f8;
         }
         .actions {
           display: flex;
@@ -93,29 +119,29 @@
           background: #4e5058;
           color: #ffffff;
         }
-        .editor {
+        .editor-wrapper {
           flex: 1;
-          width: 100%;
-          box-sizing: border-box;
-          background: #1e1f22;
-          color: #e3e5e8;
-          border: none;
-          outline: none;
-          resize: none;
+          overflow-y: auto;
           padding: 24px;
+          background: #18191c;
+        }
+        .editor-wrapper::-webkit-scrollbar {
+          width: 10px;
+        }
+        .editor-wrapper::-webkit-scrollbar-thumb {
+          background: #383a40;
+          border-radius: 5px;
+        }
+        pre.editor {
+          margin: 0;
+          min-height: 100%;
+          outline: none;
           font-family: "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
           font-size: 14px;
           line-height: 1.65;
           white-space: pre-wrap;
           word-break: break-word;
-          overflow-y: auto;
-        }
-        .editor::-webkit-scrollbar {
-          width: 10px;
-        }
-        .editor::-webkit-scrollbar-thumb {
-          background: #383a40;
-          border-radius: 5px;
+          color: #e3e5e8;
         }
       </style>
       <div class="backdrop" id="backdrop">
@@ -123,14 +149,17 @@
           <div class="header">
             <div class="title">
               <span>프롬프트 와이드 프리뷰</span>
-              <span class="badge">직접 수정 가능 · ESC 닫기</span>
+              ${langLabel ? `<span class="badge lang-badge">${langLabel}</span>` : ''}
+              <span class="badge">클릭하여 직접 수정 가능 · ESC 닫기</span>
             </div>
             <div class="actions">
               <button class="btn-copy" id="copyBtn">전체 복사</button>
               <button class="btn-close" id="closeBtn">닫기</button>
             </div>
           </div>
-          <textarea class="editor" id="editor" spellcheck="false"></textarea>
+          <div class="editor-wrapper">
+            <pre class="editor" id="editor" contenteditable="true" spellcheck="false"></pre>
+          </div>
         </div>
       </div>
     `;
@@ -140,7 +169,12 @@
     const closeBtn = shadow.getElementById('closeBtn');
     const backdrop = shadow.getElementById('backdrop');
 
-    editor.value = rawText;
+    // 신택스 컬러가 살아있는 HTML 주입 (비어있으면 원본 텍스트 폴백)
+    if (highlightedHtml && highlightedHtml.trim().length > 0) {
+      editor.innerHTML = highlightedHtml;
+    } else {
+      editor.textContent = rawText;
+    }
 
     const closeModal = () => {
       document.removeEventListener('keydown', onKeyDown);
@@ -152,7 +186,8 @@
     };
 
     copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(editor.value);
+      // innerText를 사용하여 편집된 텍스트와 줄바꿈을 깔끔하게 복사
+      await navigator.clipboard.writeText(editor.innerText);
       copyBtn.textContent = '복사 완료!';
       copyBtn.classList.add('copied');
       setTimeout(() => {
@@ -168,12 +203,10 @@
     document.addEventListener('keydown', onKeyDown);
 
     document.body.appendChild(host);
-    editor.focus();
   }
 
-  // 2. 코드 블록 스티키 헤더에 확대 버튼 주입
+  // 2. 코드 블록 스티키 헤더에 1행 정렬로 확대 버튼 주입
   function injectButtons() {
-    // 한국어/영어 UI 모두 대응하도록 aria-label 기반 복사 버튼 탐색
     const copyButtons = document.querySelectorAll(
       'button[aria-label*="복사"], button[aria-label*="Copy"], button[mattooltip*="복사"], button[mattooltip*="Copy"]'
     );
@@ -182,29 +215,49 @@
       const codeContainer = copyBtn.closest('code-block, pre, .code-block');
       if (!codeContainer || codeContainer.hasAttribute(INJECTED_ATTR)) return;
 
-      const buttonGroup = copyBtn.parentElement;
-      if (!buttonGroup) return;
+      // 복사 버튼의 툴팁 래퍼를 벗어나, 다운로드+복사 버튼을 모두 품은 상위 Flex 컨테이너 탐색
+      let actionBar = copyBtn.parentElement;
+      while (
+        actionBar &&
+        actionBar !== codeContainer &&
+        actionBar.querySelectorAll('button').length < 2
+      ) {
+        actionBar = actionBar.parentElement;
+      }
+
+      if (!actionBar || actionBar === codeContainer) {
+        actionBar = copyBtn.parentElement;
+      }
 
       codeContainer.setAttribute(INJECTED_ATTR, 'true');
+
+      // 1행 가로 나열 강제 (2x2 격자 현상 해결)
+      Object.assign(actionBar.style, {
+        display: 'inline-flex',
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'nowrap',
+        gap: '4px'
+      });
 
       const expandBtn = document.createElement('button');
       expandBtn.type = 'button';
       expandBtn.title = '넓은 창으로 보기 (강제 줄바꿈)';
       expandBtn.setAttribute('aria-label', '넓은 창으로 보기');
 
-      // 제미나이 헤더 버튼들과 자연스럽게 어울리는 인라인 스타일
       Object.assign(expandBtn.style, {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
         width: '32px',
         height: '32px',
+        minWidth: '32px',
+        padding: '0',
         border: 'none',
         borderRadius: '50%',
         background: 'transparent',
         color: 'inherit',
         cursor: 'pointer',
-        marginRight: '4px',
         opacity: '0.85',
         transition: 'background 0.15s, opacity 0.15s'
       });
@@ -218,11 +271,13 @@
         </svg>
       `;
 
-      expandBtn.addEventListener('mouseenter', () => {
+      expandBtn.addEventListener('mouseenter', (e) => {
+        e.stopPropagation();
         expandBtn.style.background = 'rgba(128, 128, 128, 0.18)';
         expandBtn.style.opacity = '1';
       });
-      expandBtn.addEventListener('mouseleave', () => {
+      expandBtn.addEventListener('mouseleave', (e) => {
+        e.stopPropagation();
         expandBtn.style.background = 'transparent';
         expandBtn.style.opacity = '0.85';
       });
@@ -230,16 +285,20 @@
       expandBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const codeEl = codeContainer.querySelector('code') || codeContainer.querySelector('pre');
-        const text = codeEl ? codeEl.textContent : '';
-        openWidePreview(text);
+        const langEl = codeContainer.querySelector('.code-block-decoration span, [class*="language"]');
+        const langLabel = langEl ? langEl.textContent.trim() : '';
+
+        const highlightedHtml = codeEl ? cloneHighlightedHtml(codeEl) : '';
+        const rawText = codeEl ? codeEl.textContent : '';
+
+        openWidePreview(highlightedHtml, rawText, langLabel);
       });
 
-      // 복사 버튼 바로 왼쪽에 배치
-      buttonGroup.insertBefore(expandBtn, copyBtn);
+      // 버튼 그룹의 맨 앞(다운로드 버튼 왼쪽)에 1행으로 배치
+      actionBar.insertBefore(expandBtn, actionBar.firstElementChild);
     });
   }
 
-  // 3. SPA 동적 렌더링 감지 (스트리밍 응답 대응)
   const observer = new MutationObserver(() => {
     injectButtons();
   });
@@ -249,6 +308,5 @@
     subtree: true
   });
 
-  // 초기 로드 시 실행
   injectButtons();
 })();
